@@ -20,7 +20,7 @@ import (
 )
 
 func PrepareWorkerSource(ctx context.Context, input PreparationInput, root, launcher string) (*PreparationReport, error) {
-	if launcher != "/worker" || root != "/workspace" {
+	if input.Manifest.Application != nil || launcher != "/worker" || root != "/workspace" {
 		return nil, PreparationFailure(PreparationInputDecode, ErrEvidence)
 	}
 	return prepareWorkerSourceWithLauncher(ctx, input, root, []string{launcher, "--validation-git"})
@@ -194,7 +194,7 @@ func prepareFullCheckoutReport(ctx context.Context, git *sourceGit, input Prepar
 		report.Provenance[file.Digest] = file.Content
 	}
 	if input.Manifest.Action == VerifyPatch {
-		patchedTree, err := applicationApplyPatch(ctx, git, tree, input.Patch)
+		patchedTree, err := fullCheckoutApplyPatch(ctx, git, tree, input.Patch)
 		if err != nil {
 			return nil, PreparationFailure(PreparationPatchApply, err)
 		}
@@ -236,8 +236,8 @@ func fullCheckoutTreeEntries(ctx context.Context, git *sourceGit, tree string) (
 	if err != nil {
 		return nil, err
 	}
-	entries, err := applicationTreeEntries(listing)
-	if err != nil || applicationVerifyEntries(entries, tree) != nil {
+	entries, err := fullCheckoutParseTreeEntries(listing)
+	if err != nil || fullCheckoutVerifyEntries(entries, tree) != nil {
 		return nil, ErrIntegrity
 	}
 	return materializedFullCheckoutEntries(entries), nil

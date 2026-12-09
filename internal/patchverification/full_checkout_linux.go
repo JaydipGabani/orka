@@ -6,33 +6,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"io"
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 )
 
 const (
-	applicationTreeListingLimit = 40 << 20
-	fullCheckoutGitApply        = "apply"
-	sourceGitCommit             = "commit"
-	gitModeTree                 = "40000"
-	gitModeRegular              = "100644"
-	gitModeExecutable           = "100755"
-	gitModeSymlink              = "120000"
-	gitModeSubmodule            = "160000"
+	fullCheckoutGitApply     = "apply"
+	gitApplyCachedFlag       = "--cached"
+	gitApplyWhitespaceNowarn = "--whitespace=nowarn"
+	sourceGitCommit          = "commit"
+	gitModeTree              = "40000"
+	gitModeRegular           = "100644"
+	gitModeExecutable        = "100755"
+	gitModeSymlink           = "120000"
+	gitModeSubmodule         = "160000"
 )
 
-func applicationApplyPatch(ctx context.Context, git *sourceGit, tree string, patch []byte) (string, error) {
+func fullCheckoutApplyPatch(ctx context.Context, git *sourceGit, tree string, patch []byte) (string, error) {
 	normalized, err := NormalizeApplicationPatch(patch)
 	if err != nil {
 		return "", err
 	}
 	for _, args := range [][]string{
-		{"read-tree", tree}, {fullCheckoutGitApply, "--cached", "--check", "--whitespace=nowarn", "-"},
-		{fullCheckoutGitApply, "--cached", "--whitespace=nowarn", "-"},
+		{"read-tree", tree}, {fullCheckoutGitApply, gitApplyCachedFlag, "--check", gitApplyWhitespaceNowarn, "-"},
+		{fullCheckoutGitApply, gitApplyCachedFlag, gitApplyWhitespaceNowarn, "-"},
 	} {
 		var stdin []byte
 		if args[0] == fullCheckoutGitApply {
@@ -84,7 +83,7 @@ func PrepareFullCheckoutFromObjects(
 	return prepareFullCheckoutReport(ctx, git, input, stageRoot, tree)
 }
 
-func applicationTreeEntries(content []byte) ([]sourceTreeEntry, error) {
+func fullCheckoutParseTreeEntries(content []byte) ([]sourceTreeEntry, error) {
 	if len(content) > applicationTreeListingLimit {
 		return nil, ErrLimit
 	}
@@ -92,7 +91,7 @@ func applicationTreeEntries(content []byte) ([]sourceTreeEntry, error) {
 	seen := map[string]bool{}
 	for len(content) != 0 {
 		line, remaining, ok := bytes.Cut(content, []byte{0})
-		if !ok || len(entries) >= MaxApplicationSourceEntries {
+		if !ok || len(entries) >= MaxFullCheckoutSourceEntries {
 			return nil, ErrLimit
 		}
 		content = remaining
@@ -197,7 +196,7 @@ func resolveTreeSymlinkPath(relPath string, entries map[string]sourceTreeEntry, 
 	return nil
 }
 
-func applicationVerifyEntries(entries []sourceTreeEntry, root string) error {
+func fullCheckoutVerifyEntries(entries []sourceTreeEntry, root string) error {
 	children := map[string][]sourceTreeEntry{".": {}}
 	directories := map[string]string{".": root}
 	for _, entry := range entries {
@@ -246,58 +245,4 @@ func applicationVerifyEntries(entries []sourceTreeEntry, root string) error {
 		}
 	}
 	return nil
-}
-
-func applicationBatchBlobs(ctx context.Context, git *sourceGit, entries []sourceTreeEntry) (map[string][]byte, error) {
-	ids := []string{}
-	seen := map[string]bool{}
-	for _, entry := range entries {
-		if entry.kind == sourceGitBlob && !seen[entry.identity] {
-			ids, seen[entry.identity] = append(ids, entry.identity), true
-		}
-	}
-	if len(ids) == 0 {
-		return nil, ErrEvidence
-	}
-	content, err := git.run(ctx, []byte(strings.Join(ids, "\n")+"\n"), MaxApplicationSourceContentBytes+8<<20, "cat-file", "--batch")
-	if err != nil {
-		return nil, err
-	}
-	blobs := make(map[string][]byte, len(ids))
-	total := int64(0)
-	for _, id := range ids {
-		header, rest, ok := bytes.Cut(content, []byte{'\n'})
-		fields := strings.Fields(string(header))
-		if !ok || len(fields) != 3 || fields[0] != id || fields[1] != "blob" {
-			return nil, ErrIntegrity
-		}
-		size, err := strconv.ParseInt(fields[2], 10, 64)
-		if err != nil || size < 0 || size > MaxApplicationSourceContentBytes-total ||
-			size >= int64(len(rest)) || rest[size] != '\n' {
-			return nil, ErrLimit
-		}
-		blob := rest[:size]
-		if applicationObjectDigest("blob", blob, len(id)) != id {
-			return nil, ErrIntegrity
-		}
-		blobs[id], content, total = blob, rest[size+1:], total+size
-	}
-	if len(content) != 0 || ctx.Err() != nil {
-		return nil, ErrIntegrity
-	}
-	return blobs, nil
-}
-
-type applicationArchiveWriter struct {
-	writer io.Writer
-	count  int64
-}
-
-func (writer *applicationArchiveWriter) Write(content []byte) (int, error) {
-	if int64(len(content)) > MaxApplicationSourceBytes-writer.count {
-		return 0, ErrLimit
-	}
-	n, err := writer.writer.Write(content)
-	writer.count += int64(n)
-	return n, err
 }

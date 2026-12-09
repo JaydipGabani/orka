@@ -96,7 +96,9 @@ func New(config Config) (*Coordinator, error) {
 	}
 	if backend, ok := config.Backend.(contract.EvidenceScopedBackend); ok &&
 		backend.EvidenceScope() == contract.ApplicationRuntime {
-		return nil, contract.ErrInvalid
+		if _, complete := config.Backend.(contract.ApplicationPlanningBackend); !complete || !config.BoundedExecution {
+			return nil, contract.ErrInvalid
+		}
 	}
 	if config.Source == nil {
 		config.Source = source.Client{}
@@ -119,8 +121,13 @@ func (s *Coordinator) CheckReady(ctx context.Context) error {
 }
 
 func CheckConfiguredAuthority(ctx context.Context, config Config, expectedScope contract.EvidenceScope) error {
-	if !expectedScope.Valid() || expectedScope == contract.ApplicationRuntime {
+	if !expectedScope.Valid() {
 		return contract.ErrInvalid
+	}
+	if expectedScope == contract.ApplicationRuntime {
+		if _, ok := config.Backend.(contract.ApplicationPlanningBackend); !ok || !config.BoundedExecution {
+			return contract.ErrInvalid
+		}
 	}
 	coordinator, err := New(config)
 	if err != nil {
@@ -152,9 +159,13 @@ func (s *Coordinator) checkRetainedAuthority(ctx context.Context, current author
 }
 
 func (s *Coordinator) checkBackendCapability() error {
-	scope := s.backendEvidenceScope()
-	if !scope.Valid() || scope == contract.ApplicationRuntime {
+	if !s.backendEvidenceScope().Valid() {
 		return contract.ErrEvidenceScopeUnsupported
+	}
+	if s.backendEvidenceScope() == contract.ApplicationRuntime {
+		if _, ok := s.config.Backend.(contract.ApplicationPlanningBackend); !ok || !s.config.BoundedExecution {
+			return contract.ErrInvalid
+		}
 	}
 	return nil
 }
