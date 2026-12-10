@@ -69,6 +69,7 @@ type Checks struct {
 	Files               []pv.FrozenFile             `json:"files"`
 	Checks              []pv.Check                  `json:"checks"`
 	Services            []pv.Service                `json:"services,omitempty"`
+	Application         *pv.ApplicationPlan         `json:"application,omitempty"`
 }
 
 type ExecutionRequest struct {
@@ -85,6 +86,7 @@ type ExecutionRequest struct {
 	EarlierValidation *pv.EarlierValidationReference `json:"earlierValidation,omitempty"`
 	ToolProfile       string                         `json:"toolProfile,omitempty"`
 	EvidenceScope     EvidenceScope                  `json:"evidenceScope,omitempty"`
+	ApplicationPolicy *pv.ApplicationPolicy          `json:"applicationPolicy,omitempty"`
 	Deadline          *time.Time                     `json:"deadline,omitempty"`
 }
 
@@ -107,6 +109,12 @@ type ExecutionBackend interface {
 	Recover(context.Context, ExecutionRequest) (ExecutionRecovery, error)
 	Resume(context.Context, ExecutionRequest, ExecutionReceipt) (*pv.Record, error)
 	Cancel(context.Context, ExecutionReceipt) error
+}
+
+type ApplicationPlanningBackend interface {
+	EvidenceScopedBackend
+	ApplicationPlanDefaults() pv.ApplicationPlan
+	ApplicationPolicy() *pv.ApplicationPolicy
 }
 
 type Service interface {

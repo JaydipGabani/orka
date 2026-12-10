@@ -317,6 +317,7 @@ func main() {
 	var remediationEnabled bool
 	var remediationAgentName string
 	var remediationBackendName string
+	var remediationApplication remediationApplicationOptions
 	var validationHelperImage, validationToolImage, validationToolImageID string
 	var validationToolProfiles toolProfileFlags
 	var validationPreparationImageID, validationHelperImageID string
@@ -598,7 +599,8 @@ func main() {
 	flag.BoolVar(&gatewayEnabled, "gateway-enabled", true, "Enable generic gateway reconciliation and ingress.")
 	flag.BoolVar(&remediationEnabled, "remediation-enabled", false, "Enable standalone report reproduction, one candidate fix, and independent validation.")
 	flag.StringVar(&remediationAgentName, "remediation-agent", "", "Operator-approved native Agent used for separate remediation role Tasks.")
-	flag.StringVar(&remediationBackendName, "remediation-backend", "source-harness", "Explicit remediation evidence backend: source-harness.")
+	flag.StringVar(&remediationBackendName, "remediation-backend", "source-harness", "Explicit remediation evidence backend: source-harness or application-runtime.")
+	bindRemediationApplicationFlags(flag.CommandLine, &remediationApplication)
 	flag.StringVar(&validationHelperImage, "validation-helper-image", "", "Digest-pinned validation helper image.")
 	flag.StringVar(&validationPreparationImageID, "validation-preparation-image-id", "", "Expected CRI image ID for the configured general worker used for preparation.")
 	flag.StringVar(&validationHelperImageID, "validation-helper-image-id", "", "Expected CRI image ID for the validation helper.")
@@ -2049,7 +2051,7 @@ func main() {
 	remediationService, remediationBackend, err := setupRemediation(processCtx, mgr, kubeClient, appStorage, jobBuilder, remediationOptions{
 		StorageFences: controllerEpochManager,
 		Enabled:       remediationEnabled, Namespace: watchNamespace, AgentName: remediationAgentName, AIWorkerImage: aiWorkerImage,
-		Backend:            remediationBackendName,
+		Backend: remediationBackendName, Application: remediationApplication,
 		GeneralWorkerImage: generalWorkerImage, GeneralWorkerImageID: validationPreparationImageID,
 		HelperImage: validationHelperImage, HelperImageID: validationHelperImageID, ToolImage: validationToolImage,
 		ToolImageID: validationToolImageID, ToolProfiles: validationToolProfiles, Platform: validationPlatform,
