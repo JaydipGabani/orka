@@ -16,6 +16,7 @@ import (
 	"github.com/orka-agents/orka/internal/controller"
 	pv "github.com/orka-agents/orka/internal/patchverification"
 	pvkube "github.com/orka-agents/orka/internal/patchverification/kube"
+	"github.com/orka-agents/orka/internal/remediation/applicationexec"
 	"github.com/orka-agents/orka/internal/remediation/contract"
 	"github.com/orka-agents/orka/internal/remediation/executor"
 	"github.com/orka-agents/orka/internal/remediation/service"
@@ -60,6 +61,7 @@ func parseValidationToolProfiles(entries []string) (map[string]pvkube.ToolProfil
 type remediationOptions struct {
 	Enabled              bool
 	Backend              string
+	Application          remediationApplicationOptions
 	Namespace            string
 	AgentName            string
 	AIWorkerImage        string
@@ -83,14 +85,29 @@ func setupRemediation(
 	if options.Backend == "" {
 		options.Backend = string(contract.SourceHarness)
 	}
-	if options.Backend != string(contract.SourceHarness) {
-		return nil, nil, errors.New("unsupported remediation backend: only source-harness is available")
+	if options.Backend != string(contract.SourceHarness) && options.Backend != string(contract.ApplicationRuntime) {
+		return nil, nil, errors.New("unknown remediation backend")
+	}
+	if options.Backend != string(contract.ApplicationRuntime) && options.Application.configured() {
+		return nil, nil, errors.New("application settings require explicit --remediation-backend=application-runtime")
 	}
 	if !options.Enabled {
+		if options.Backend != string(contract.SourceHarness) {
+			return nil, nil, errors.New("application-runtime remediation requires --remediation-enabled")
+		}
+		if err := applicationexec.EnsureNoActive(ctx, mgr.GetAPIReader(), options.Namespace); err != nil {
+			return nil, nil, err
+		}
 		return nil, nil, service.EnsureNoActiveRuns(ctx, mgr.GetAPIReader(), options.Namespace)
 	}
 	if strings.TrimSpace(options.AgentName) == "" {
 		return nil, nil, errors.New("remediation requires an operator-configured native Agent")
+	}
+	if options.Backend == string(contract.ApplicationRuntime) {
+		return setupApplicationRemediation(ctx, mgr, storage, builder, options)
+	}
+	if err := applicationexec.EnsureNoActive(ctx, mgr.GetAPIReader(), options.Namespace); err != nil {
+		return nil, nil, err
 	}
 	key, value, ok := strings.Cut(options.NodeSelector, "=")
 	if !ok || strings.TrimSpace(key) == "" || strings.TrimSpace(value) == "" {

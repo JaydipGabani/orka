@@ -107,7 +107,7 @@ func TestFullCheckoutPreparationHandlesLargeRepoAndAppliesWorkspaceDelta(t *test
 	require.NoError(t, os.WriteFile(filepath.Join(stageDir, "pkg/scalers/large.go"), []byte(largePayload), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(stageDir, "pkg/scalers/parser.go"), []byte("package scalers\nconst key = \"wrongKey\"\n"), 0644))
 
-	origTree, err := applicationDirectoryTree(t.Context(), stageDir, 40)
+	origTree, err := fullCheckoutDirectoryTree(t.Context(), stageDir, 40)
 	require.NoError(t, err)
 	require.Equal(t, tree, origTree)
 
@@ -116,7 +116,7 @@ func TestFullCheckoutPreparationHandlesLargeRepoAndAppliesWorkspaceDelta(t *test
 		MaxBytes:       MaxPreparationDeltaBytes,
 	})
 	require.NoError(t, err)
-	patchedTree, err := applicationDirectoryTree(t.Context(), stageDir, 40)
+	patchedTree, err := fullCheckoutDirectoryTree(t.Context(), stageDir, 40)
 	require.NoError(t, err)
 	require.Equal(t, report.Manifest.Sources.Patched.Tree, patchedTree)
 }

@@ -143,6 +143,12 @@ func ValidateManifest(manifest Manifest) error {
 	if err := validateManifestMetadata(manifest); err != nil {
 		return err
 	}
+	if err := validateApplicationManifest(manifest); err != nil {
+		return err
+	}
+	if manifest.Application != nil {
+		return nil
+	}
 	if err := ValidateApplicationSourceMetadata(manifest); err != nil {
 		return err
 	}
@@ -327,6 +333,17 @@ func validateManifestChecks(checks []Check, services map[string]bool, action Act
 }
 
 func ValidateObservation(manifest Manifest, binding Binding, observation Observation) error {
+	return validateObservation(manifest, binding, observation, false)
+}
+
+func ValidateApplicationWorkerObservation(manifest Manifest, binding Binding, observation Observation) error {
+	if manifest.Application == nil {
+		return ErrEvidence
+	}
+	return validateObservation(manifest, binding, observation, true)
+}
+
+func validateObservation(manifest Manifest, binding Binding, observation Observation, pendingReplica bool) error {
 	digest, err := ManifestDigest(manifest)
 	if err != nil {
 		return err
@@ -343,11 +360,21 @@ func ValidateObservation(manifest Manifest, binding Binding, observation Observa
 	} else if observation.Side != Original {
 		return fmt.Errorf("unknown source side")
 	}
-	if observation.RunID != binding.RunID || observation.AttemptID != binding.AttemptID || observation.TaskID != expectedTask || observation.ManifestDigest != binding.ManifestDigest || observation.SourceTree != expectedTree || observation.ImageID != manifest.Environment.ImageID || observation.Origin != "runner" {
+	expectedImage, expectedOrigin := manifest.Environment.ImageID, "runner"
+	if manifest.Application != nil {
+		expectedImage, expectedOrigin = manifest.Environment.Dependencies[ApplicationObserverImageIDKey], ApplicationObserverOrigin
+	}
+	if observation.RunID != binding.RunID || observation.AttemptID != binding.AttemptID || observation.TaskID != expectedTask || observation.ManifestDigest != binding.ManifestDigest || observation.SourceTree != expectedTree || observation.ImageID != expectedImage || observation.Origin != expectedOrigin {
 		return fmt.Errorf("observation does not match the frozen run, task, attempt, source, image, and runner identities")
 	}
 	for _, check := range manifest.Checks {
 		if check.ID == observation.CheckID {
+			if manifest.Application != nil {
+				return validateApplicationObservation(manifest, binding, check, observation, pendingReplica)
+			}
+			if observation.Application != nil {
+				return fmt.Errorf("source-harness evidence cannot claim application-runtime provenance")
+			}
 			if check.HTTP == nil && observation.HTTPCompleted {
 				return fmt.Errorf("a command-only check cannot claim protected HTTP completion")
 			}
@@ -435,7 +462,8 @@ func usable(observation Observation) bool {
 }
 
 func usableCheck(check Check, observation Observation) bool {
-	return usable(observation) && (check.HTTP == nil || observation.HTTPCompleted)
+	return usable(observation) && (check.HTTP == nil || observation.HTTPCompleted) &&
+		(check.Application == nil || observation.Application != nil && observation.Application.Completed)
 }
 
 func matches(observation Observation, expectation Expectation) bool {
